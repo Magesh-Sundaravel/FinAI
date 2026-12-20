@@ -6,6 +6,7 @@ LangChain/LangGraph imports. app/agent/graph.py adapts these into LangGraph
 tools (binding the caller's user_id via RunnableConfig); the same functions
 can later be registered as-is on a FastMCP server without any rewrite.
 """
+import datetime
 import json
 import os
 import re
@@ -52,6 +53,16 @@ def _user_id_param(user_id: str, dialect_name: str) -> str:
     return parsed.hex if dialect_name == "sqlite" else str(parsed)
 
 
+def _date_param(value: str, dialect_name: str) -> datetime.date | str:
+    """
+    asyncpg requires a real date object for DATE comparisons, while SQLite
+    stores dates as ISO text. Parse once (rejecting malformed input) and
+    bind the form each dialect expects.
+    """
+    parsed = datetime.date.fromisoformat(value)
+    return parsed.isoformat() if dialect_name == "sqlite" else parsed
+
+
 async def _run_query(sql: str, params: dict) -> list[dict]:
     async with AsyncReadonlySessionLocal() as session:
         result = await session.exec(text(sql), params=params)
@@ -87,10 +98,10 @@ async def query_transactions(
         params["category"] = category.lower()
     if date_from:
         conditions.append("date >= :date_from")
-        params["date_from"] = date_from
+        params["date_from"] = _date_param(date_from, readonly_engine.dialect.name)
     if date_to:
         conditions.append("date <= :date_to")
-        params["date_to"] = date_to
+        params["date_to"] = _date_param(date_to, readonly_engine.dialect.name)
 
     order_column = "amount" if order_by == "amount" else "date"
     order_dir = "DESC" if order_direction == "desc" else "ASC"
@@ -120,16 +131,17 @@ async def query_category_totals(
     seasonal breakdowns. It returns summed amounts, never individual
     transactions.
     """
-    group_column = {"category": "category", "month": "strftime('%Y-%m', date)", "season": "season"}[group_by]
+    month_column = "strftime('%Y-%m', date)" if readonly_engine.dialect.name == "sqlite" else "to_char(date, 'YYYY-MM')"
+    group_column = {"category": "category", "month": month_column, "season": "season"}[group_by]
     conditions = ["user_id = :user_id"]
     params: dict = {"user_id": _user_id_param(user_id, readonly_engine.dialect.name)}
 
     if date_from:
         conditions.append("date >= :date_from")
-        params["date_from"] = date_from
+        params["date_from"] = _date_param(date_from, readonly_engine.dialect.name)
     if date_to:
         conditions.append("date <= :date_to")
-        params["date_to"] = date_to
+        params["date_to"] = _date_param(date_to, readonly_engine.dialect.name)
 
     sql = (
         f"SELECT {group_column} AS group_key, SUM(amount) AS total, COUNT(*) AS transaction_count "

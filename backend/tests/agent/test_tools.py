@@ -1,3 +1,4 @@
+import datetime
 import json
 import uuid
 
@@ -21,6 +22,20 @@ def test_user_id_param_sqlite_returns_hex():
 def test_user_id_param_postgres_returns_hyphenated():
     uid = uuid.uuid4()
     assert tools._user_id_param(str(uid), "postgresql") == str(uid)
+
+
+def test_date_param_sqlite_returns_iso_string():
+    assert tools._date_param("2025-06-01", "sqlite") == "2025-06-01"
+
+
+def test_date_param_postgres_returns_date_object():
+    # asyncpg rejects strings for DATE parameters ('str' object has no attribute 'toordinal').
+    assert tools._date_param("2025-06-01", "postgresql") == datetime.date(2025, 6, 1)
+
+
+def test_date_param_rejects_malformed_date():
+    with pytest.raises(ValueError):
+        tools._date_param("June 2025", "postgresql")
 
 
 async def test_query_transactions_filters_by_category(seeded_expenses, user_id):
@@ -60,6 +75,20 @@ async def test_query_category_totals_group_by_season(seeded_expenses, user_id):
     result = json.loads(await tools.query_category_totals(user_id=str(user_id), group_by="season"))
     totals = {row["group_key"]: row["total"] for row in result["totals"]}
     assert totals == {"Winter": 80.0, "Summer": 80.0}
+
+
+async def test_query_category_totals_group_by_month(seeded_expenses, user_id):
+    result = json.loads(await tools.query_category_totals(user_id=str(user_id), group_by="month"))
+    totals = {row["group_key"]: row["total"] for row in result["totals"]}
+    assert totals == {"2025-01": 80.0, "2025-06": 80.0}
+
+
+async def test_query_transactions_respects_date_range(seeded_expenses, user_id):
+    result = json.loads(
+        await tools.query_transactions(user_id=str(user_id), date_from="2025-01-01", date_to="2025-01-31")
+    )
+    descriptions = {row["description"] for row in result["transactions"]}
+    assert descriptions == {"Esselunga", "Conad"}
 
 
 async def test_query_category_totals_respects_date_range(seeded_expenses, user_id):

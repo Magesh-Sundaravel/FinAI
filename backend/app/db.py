@@ -61,7 +61,7 @@ async def init_db():
 
         # Run migrations to add missing columns to existing tables
         if engine.dialect.name == "postgresql":
-            # For PostgreSQL (Production Cloud SQL)
+            # For PostgreSQL (Docker Compose)
             check_sql = """
                 SELECT column_name
                 FROM information_schema.columns

@@ -1,6 +1,6 @@
 import os
 from typing import Optional
-from fastapi import Header, Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -8,14 +8,6 @@ from app.db import get_session
 from app.models import User
 
 LOCAL_DEV_AUTH_SOURCE = "local_dev_env"
-IAP_AUTH_SOURCE = "google_iap"
-
-
-def _normalize_email(raw_email: str) -> str:
-    email = raw_email
-    if ":" in email:
-        email = email.split(":", 1)[1]
-    return email.strip()
 
 
 def _get_dev_user_email() -> Optional[str]:
@@ -26,19 +18,11 @@ def _get_dev_user_email() -> Optional[str]:
     return email or None
 
 
-def get_current_user_email(
-    request: Request,
-    x_goog_authenticated_user_email: Optional[str] = Header(None, alias="X-Goog-Authenticated-User-Email")
-) -> str:
+def get_current_user_email(request: Request) -> str:
     """
-    Extract the email of the authenticated user from the Google IAP header.
-    In local development, require an explicit DEV_USER_EMAIL instead of silently
+    Resolve the current user from DEV_USER_EMAIL instead of silently
     falling back to a hard-coded placeholder.
     """
-    if x_goog_authenticated_user_email:
-        request.state.auth_source = IAP_AUTH_SOURCE
-        return _normalize_email(x_goog_authenticated_user_email)
-
     dev_user_email = _get_dev_user_email()
     if dev_user_email:
         request.state.auth_source = LOCAL_DEV_AUTH_SOURCE

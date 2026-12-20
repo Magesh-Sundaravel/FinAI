@@ -17,8 +17,7 @@ import {
   Send,
   HelpCircle,
   Calendar,
-  User,
-  LogOut
+  User
 } from 'lucide-react'
 
 // Backend API Base URL
@@ -325,7 +324,6 @@ function App() {
 
   const getProfileStatusLabel = () => {
     if (!profile) return 'Unknown'
-    if (profile.auth_source === 'google_iap') return 'Active (Verified via IAP)'
     if (profile.auth_source === 'local_dev_env') return 'Active (Local DEV_USER_EMAIL)'
     if (profile.auth_source === 'demo_mode') return 'Demo Mode'
     return 'Active'
@@ -333,7 +331,6 @@ function App() {
 
   const getEnvironmentLabel = () => {
     if (!profile) return 'Unknown'
-    if (profile.auth_source === 'google_iap') return 'Google Cloud Production'
     if (profile.auth_source === 'local_dev_env') return 'Local Development'
     if (profile.auth_source === 'demo_mode') return 'Sandbox (Demo)'
     return isDemoMode ? 'Sandbox (Demo)' : 'Unknown'
@@ -1668,38 +1665,10 @@ Or start the backend server to link actual spreadsheet parser results!`
 
                 {isDemoMode && (
                   <div style={{ marginTop: '28px', padding: '12px', background: 'rgba(234, 179, 8, 0.1)', border: '1px solid var(--warning)', borderRadius: '8px', color: 'var(--warning)', fontSize: '13px', lineHeight: '1.5' }}>
-                    <strong>Note:</strong> You are currently in local sandbox demo mode. To see your actual Google-authenticated profile and secure database, run the app in Google Cloud.
+                    <strong>Note:</strong> You are currently in local sandbox demo mode. To see your real profile and data, start the backend and Postgres with Docker Compose.
                   </div>
                 )}
 
-                <div style={{ marginTop: '32px', display: 'flex', justifyContent: 'center' }}>
-                  <a
-                    href="/_gcp_iap/clear_login_cookie"
-                    className="btn"
-                    style={{
-                      background: 'rgba(239, 68, 68, 0.12)',
-                      color: '#f87171',
-                      border: '1px solid rgba(239, 68, 68, 0.25)',
-                      padding: '10px 24px',
-                      borderRadius: '8px',
-                      fontWeight: '600',
-                      textDecoration: 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      transition: 'all 0.2s ease',
-                      cursor: 'pointer'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'rgba(239, 68, 68, 0.2)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)';
-                    }}
-                  >
-                    <LogOut size={16} /> Log Out
-                  </a>
-                </div>
               </div>
             </div>
           )}

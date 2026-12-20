@@ -1,36 +1,33 @@
 # Finance AI Agents 🪙🤖
 
-A professional, high-performance monorepo application designed to automate parsing, categorizing, and analyzing personal expenses using intelligent agents. Built with a **FastAPI backend** and a **React (TypeScript) + Vite frontend**, the application is fully optimized for production deployment on **Google Cloud Run** and **Google Cloud SQL (PostgreSQL)**.
+A monorepo application that automates parsing, categorizing, and analyzing personal expenses using intelligent agents. Built with a **FastAPI backend** and a **React (TypeScript) + Vite frontend**, and runs locally with **Docker Compose** and **PostgreSQL**.
 
 ---
 
 ## ✨ Core Features
 
 * 📊 **Multi-Year Expense Ledger**: Drag & drop `.csv`, `.xlsx`, or `.xls` bank/credit card statements. The system automatically maps column fields, parses transactions, and normalizes categories.
-* 📷 **AI Ingestion (Gemini OCR)**: Upload a receipt or utility bill image. The system streams the file to Google Cloud Storage (GCS) and invokes the Gemini 2.5 Flash Vision API to extract descriptions, categories, amounts, dates, and seasonal tags.
-* 💬 **Secured Text-to-SQL Chatbot**: Query your database in natural language (e.g. *"Show my groceries spending last winter"*). The backend translates the text to PostgreSQL-compatible SQL using Gemini and executes it.
-* 🛡️ **Dual-Database Security**: Chatbot queries run under a restricted, read-only database session to prevent SQL injection or destructive operations (`DROP`, `DELETE`, etc.), while the primary application runs under a standard read-write owner role.
+* 📷 **AI Ingestion (Gemini OCR)**: Upload a receipt or utility bill image. The image is saved locally and the Gemini 2.5 Flash Vision API extracts descriptions, categories, amounts, dates, and seasonal tags.
+* 💬 **Secured Text-to-SQL Chatbot**: Query your database in natural language (e.g. *"Show my groceries spending last winter"*). The backend translates the text to SQL using Gemini and executes it.
+* 🛡️ **Read-Only Query Guardrails**: Chatbot SQL is validated as read-only and scoped to the current user before it runs, blocking destructive operations (`DROP`, `DELETE`, etc.). You can optionally point it at a separate read-only database user with `READONLY_DATABASE_URL`.
 * 🎨 **Premium Dark-Theme Dashboard**: Zero-dependency, responsive SVG charts, glassmorphism UI components, and smooth animations.
 
 ---
 
-## 🏛️ Production Architecture
+## 🏛️ Architecture
 
 ```mermaid
 graph TD
-    Client[Web Browser / React Client] -- "HTTPS (port 8080)" --> CloudRun[Google Cloud Run FastAPI Container]
-    
-    subgraph FastAPI Container
-        Static[FastAPI Static Files Middleware]
+    Client[Web Browser / React Client] -- "HTTP (port 8080)" --> App[FastAPI Container]
+
+    subgraph App Container
+        Static[FastAPI Static Files]
         API[FastAPI Endpoints /api]
     end
-    
-    API -- "SELECT Queries (Read-Only User)" --> ReadOnlyDB[(Cloud SQL Postgres - Read-Only Role)]
-    API -- "Migrations & Writes (Owner User)" --> OwnerDB[(Cloud SQL Postgres - Owner Role)]
-    API -- "Extract Text" --> Gemini[Gemini 2.5 Flash API]
-    API -- "Upload Bill/Receipt Image" --> GCS["Google Cloud Storage Bucket (gs://finai-receipts)"]
 
-    Client -- "Direct HTTPS Media Load" --> GCS
+    API -- "Reads & Writes" --> DB[(PostgreSQL container)]
+    API -- "Extract Text" --> Gemini[Gemini 2.5 Flash API]
+    API -- "Save Bill/Receipt Image" --> Uploads[(uploads volume)]
 ```
 
 ---
@@ -39,8 +36,7 @@ graph TD
 
 ```text
 FinAI/
-├── .github/workflows/        # CI/CD Pipeline Configuration
-│   └── deploy.yml            # Google Cloud Run deployment workflow
+├── docker-compose.yml        # Postgres + app containers for local use
 ├── backend/                  # FastAPI Application
 │   ├── app/
 │   │   ├── api/endpoints/
@@ -49,8 +45,9 @@ FinAI/
 │   │   ├── main.py           # API server entrypoint & CORS setup
 │   │   ├── db.py             # Database engine & session declarations
 │   │   └── models.py         # SQLAlchemy / SQLModel schema tables
+│   ├── scripts/              # Local seeding and import scripts
 │   ├── pyproject.toml        # uv python dependencies configuration
-│   └── Dockerfile            # Multi-stage production container configuration
+│   └── Dockerfile            # Multi-stage container (React build + FastAPI)
 └── frontend/                 # React + Vite Client
     ├── src/
     │   ├── App.tsx           # React Dashboard interface logic & SVG Charts
@@ -62,88 +59,82 @@ FinAI/
 
 ## 🚀 Getting Started
 
-### 1. Local Development Sandbox (SQLite)
-FastAPI defaults to a local SQLite database when no external database URL is configured.
+### Configuration
 
-#### Local Setup
-Use one explicit local identity end-to-end. Set `DEV_USER_EMAIL` once, seed data for that same email, and run the backend in the same shell so the profile, expenses, and summaries all resolve to the same user.
+Put your settings in `backend/.env`:
+
+```bash
+GEMINI_API_KEY="your-gemini-api-key"
+DEV_USER_EMAIL="your-email@example.com"
+```
+
+* `GEMINI_API_KEY` enables receipt OCR and the Gemini chat agent. Without it, chat uses a simple rule-based fallback.
+* `DEV_USER_EMAIL` is the single local user. Every request runs as this user, so seed data with the same email. If it is not set, the backend returns `401 Unauthorized`.
+
+### Option A: Run everything with Docker Compose
+
+```bash
+docker compose up --build
+```
+
+This starts:
+
+* `db`: PostgreSQL 17 on `localhost:5432` (user, password and database are all `finai`). Data persists in the `pgdata` volume.
+* `app`: the React frontend and FastAPI backend in one container on `http://localhost:8080`. Receipt images persist in the `uploads` volume.
+
+The app container reads `backend/.env` (including `DEV_USER_EMAIL`) and connects to the `db` container automatically, ignoring any `DATABASE_URL` in that file.
+
+Stop with `docker compose down`. Add `-v` to also delete the database and uploads.
+
+### Option B: Postgres in Docker, backend and frontend with hot reload
+
+Start only the database:
+
+```bash
+docker compose up -d db
+```
+
+Add the database URL to `backend/.env`:
+
+```bash
+DATABASE_URL="postgresql://finai:finai@localhost:5432/finai"
+```
+
+Run the backend (interactive docs at `http://localhost:8000/docs`):
 
 ```bash
 cd backend
-export DEV_USER_EMAIL="your-email@example.com"
-uv run python scripts/seed_local_data.py --reset
 uv run uvicorn app.main:app --port 8000 --reload
 ```
 
-Ensure you have [uv](https://github.com/astral-sh/uv) installed. If `GEMINI_API_KEY` is already present in `backend/.env`, you do not need to export it again. Only export it in the shell if you want to override the `.env` value for the current session.
+Run the frontend:
 
-If `DEV_USER_EMAIL` is not set and no Google IAP header is present, the backend now returns `401 Unauthorized` instead of silently falling back to a hard-coded local user. This avoids seeding data for one email and then accidentally browsing the app as a different user.
-
-#### Backend
-Interactive docs will be active at: `http://localhost:8000/docs`.
-
-The `/api/expenses/profile` response also reports the current auth source so the UI can clearly distinguish between:
-
-* `google_iap`: production-style authenticated user from Google IAP
-* `local_dev_env`: explicit local development user from `DEV_USER_EMAIL`
-* `demo_mode`: frontend fallback when the backend is unreachable
-
-#### Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`. The client automatically hooks into `http://localhost:8000/api`.
 
----
+Open `http://localhost:5173`. The client automatically connects to `http://localhost:8000/api`.
 
-## 📦 Production Deployment (Google Cloud Run)
+### Seeding historical data
 
-The production configuration uses a unified Docker container serving both React built assets and the FastAPI server.
+`backend/scripts/seed_local_data.py` loads `backend/data/cleaned_historical_expenses.csv` for `DEV_USER_EMAIL` into whatever database `DATABASE_URL` points at:
 
-### 1. Build and Run Container Locally
-To test the production container locally:
 ```bash
-docker build -t finai-app -f backend/Dockerfile .
-docker run -p 8080:8080 \
-  -e DATABASE_URL="postgresql://user:password@localhost:5432/dbname" \
-  -e GEMINI_API_KEY="your-api-key" \
-  finai-app
+cd backend
+uv run python scripts/seed_local_data.py --reset
 ```
 
-### 2. CI/CD Deployment
-Our [.github/workflows/deploy.yml](.github/workflows/deploy.yml) workflow automatically deploys to Google Cloud Run when commits are pushed to the `main` branch or a release tag is pushed. 
+With the Option B `DATABASE_URL` in `backend/.env`, this seeds the Docker Postgres database, which is also the one Option A uses.
 
-Ensure the following GitHub Secrets are configured in your repository settings:
-* `GCP_SA_KEY`: Service account credentials JSON.
-* `GCP_PROJECT_ID`: Your GCP project ID.
-* `GCP_INSTANCE_CONN_NAME`: Cloud SQL instance connection name.
-* `DATABASE_URL`: Cloud SQL owner connection string.
-* `READONLY_DATABASE_URL`: Cloud SQL read-only agent connection string.
-* `GEMINI_API_KEY`: Google Gemini API Access Token.
-* `GCS_BUCKET_NAME`: Google Cloud Storage bucket name for receipt images.
+### SQLite fallback
 
----
+If `DATABASE_URL` is not set, the backend uses a local SQLite file at `backend/data/expenses.db`. `backend/scripts/run_local.sh` seeds and starts the backend this way.
 
-## 🏷️ GitHub Releases & Best Practices
+### Auth source
 
-To maintain a professional release lifecycle for version tags:
+The `/api/expenses/profile` response reports where the current user came from:
 
-### 1. Create a Release Tag
-Ensure your `main` branch is up to date:
-```bash
-git checkout main
-git pull origin main
-```
-Tag the version and push it:
-```bash
-git tag -a v0.0.1 -m "Release v0.0.1: Initial production release with unified container, GCS integration, Cloud SQL Postgres migration, and dual DB connection roles."
-git push origin v0.0.1
-```
-
-### 2. Drafting the Release in GitHub
-Go to **Releases -> Draft a new release** on GitHub:
-* Choose the tag: `v0.0.1`.
-* Title: `v0.0.1 - Production Release`.
-* Body description: Include highlights of the features, DB role security mechanisms, and GCS integrations.
+* `local_dev_env`: the local user from `DEV_USER_EMAIL`
+* `demo_mode`: frontend fallback when the backend is unreachable

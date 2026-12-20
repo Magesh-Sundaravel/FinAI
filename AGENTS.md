@@ -6,7 +6,7 @@ This repository is a finance-tracking monorepo with:
 
 - `backend/`: FastAPI API, SQLModel data layer, spreadsheet and OCR ingestion, and the finance chat agent.
 - `frontend/`: React 19 + Vite single-page app that consumes the backend API.
-- `.github/workflows/`: Cloud Run deployment pipeline.
+- `docker-compose.yml`: local PostgreSQL plus the unified app container.
 - `.agents/`: local agent-oriented hooks and repo-specific skills.
 
 Use this file as the operating guide for code agents working in this repo.
@@ -20,7 +20,7 @@ Key files:
 - `backend/app/main.py`: FastAPI entrypoint, router registration, static frontend serving, `/api/health`.
 - `backend/app/db.py`: env loading, async database engines, SQLite fallback, session factories, lightweight schema migration for `expenses.user_id`.
 - `backend/app/models.py`: `User` and `Expense` SQLModel tables.
-- `backend/app/auth.py`: current-user resolution from `X-Goog-Authenticated-User-Email`, with `DEV_USER_EMAIL` fallback for local development.
+- `backend/app/auth.py`: current-user resolution from `DEV_USER_EMAIL`; returns 401 when it is unset.
 - `backend/app/api/endpoints/expenses.py`: CRUD, spreadsheet upload, OCR upload, summary/profile endpoints.
 - `backend/app/api/endpoints/agent.py`: chat endpoint, LangGraph path when `GEMINI_API_KEY` exists, rule-based fallback when it does not.
 - `backend/app/agent/graph.py`: LangGraph ReAct loop and tool wiring.
@@ -35,21 +35,21 @@ Key files:
 - `frontend/src/App.css` and `frontend/src/index.css`: primary styling.
 - `frontend/package.json`: Vite scripts and frontend dependencies.
 
-### Deployment
+### Docker
 
-- `backend/Dockerfile`: multi-stage build; builds the React app, then serves it from FastAPI static files.
-- `.github/workflows/deploy.yml`: builds and deploys the unified container to Google Cloud Run on pushes to `main` and `v*` tags.
+- `backend/Dockerfile`: multi-stage build; builds the React app, then serves it from FastAPI static files on port 8080.
+- `docker-compose.yml`: `db` (PostgreSQL 17, user/password/database `finai`, port 5432) and `app` (the Dockerfile, port 8080, reads `backend/.env`). There is no cloud deployment.
 
 ## Architecture Notes
 
 - The backend serves both JSON API routes and the built frontend assets in production.
 - Local backend storage defaults to SQLite at `backend/data/expenses.db` when `DATABASE_URL` is unset.
-- Production is intended for PostgreSQL/Cloud SQL, with a separate `READONLY_DATABASE_URL` for text-to-SQL agent queries.
+- The intended local database is PostgreSQL from Docker Compose. `READONLY_DATABASE_URL` can point text-to-SQL agent queries at a separate read-only user; otherwise they use `DATABASE_URL`.
 - User isolation is central to the backend design. Expense rows are scoped by `user_id`, and agent SQL must include the requesting user's ID.
 - The chat agent has two modes:
   - `GEMINI_API_KEY` present: LangGraph + Gemini-backed tool-using agent.
   - `GEMINI_API_KEY` absent: local rule-based fallback in `backend/app/api/endpoints/agent.py`.
-- Receipt image uploads prefer GCS when `GCS_BUCKET_NAME` is configured; otherwise they fall back to local files under `backend/data/uploads`.
+- Receipt image uploads are saved locally under `backend/data/uploads` (the `uploads` volume in Docker Compose).
 - The frontend falls back to demo data if the backend is unreachable.
 
 ## Development Commands
@@ -116,8 +116,7 @@ Important backend variables:
 - `DATABASE_URL`: primary database connection. If absent, SQLite is used.
 - `READONLY_DATABASE_URL`: read-only connection for chat SQL queries. Falls back to `DATABASE_URL`.
 - `GEMINI_API_KEY`: enables Gemini OCR and the LangGraph/Gemini chat agent.
-- `GCS_BUCKET_NAME`: enables receipt image upload to Google Cloud Storage.
-- `DEV_USER_EMAIL`: local-development user identity when IAP headers are absent.
+- `DEV_USER_EMAIL`: the single local user identity; required.
 
 ## Editing Guidance
 
@@ -137,7 +136,7 @@ Important backend variables:
 ### If you are changing ingestion behavior
 
 - Spreadsheet ingestion supports CSV plus Excel, including a multi-sheet monthly format like `JAN_2025`.
-- OCR/image ingestion depends on Gemini and may store assets in GCS or local uploads.
+- OCR/image ingestion depends on Gemini and stores images in local uploads.
 - Be careful with parsing heuristics in `expenses.py`; they drive category cleanup, amount normalization, and date derivation.
 
 ### If you are changing frontend behavior

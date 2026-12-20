@@ -36,7 +36,7 @@ def test_get_current_user_email_uses_explicit_dev_email():
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("DEV_USER_EMAIL", "seeded@example.com")
-        email = get_current_user_email(request=request, x_goog_authenticated_user_email=None)
+        email = get_current_user_email(request=request)
 
     assert email == "seeded@example.com"
     assert request.state.auth_source == "local_dev_env"
@@ -48,4 +48,4 @@ def test_get_current_user_email_requires_explicit_local_email():
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.delenv("DEV_USER_EMAIL", raising=False)
         with pytest.raises(HTTPException, match="DEV_USER_EMAIL"):
-            get_current_user_email(request=request, x_goog_authenticated_user_email=None)
+            get_current_user_email(request=request)

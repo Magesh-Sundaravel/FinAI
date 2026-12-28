@@ -22,7 +22,7 @@ npm run build   # includes the TypeScript check
 npm run lint
 ```
 
-Full stack, from the repo root: `docker compose up --build` (PostgreSQL on 5432, app on 8080).
+From the repo root: `docker compose up -d db` starts only PostgreSQL (port 5432); `docker compose up --build` runs the full stack (app on 8080).
 
 ## Where things live
 
@@ -38,7 +38,7 @@ Full stack, from the repo root: `docker compose up --build` (PostgreSQL on 5432,
 
 - **User isolation:** every expense query must filter by the current user's ID, including deletes, aggregates and agent SQL.
 - **Agent SQL is read-only:** model-generated SQL must pass `_validate_read_only_sql` and run on the read-only session. Never bypass or loosen either. Add cases to `tests/agent/test_tools.py` when changing this code.
-- **Two databases:** queries must work on both SQLite and PostgreSQL. UUIDs, dates and month formatting differ; reuse `_user_id_param` and `_date_param` in `tools.py`. Tests run only on SQLite, so say so when a PostgreSQL path is unverified.
+- **PostgreSQL only:** PostgreSQL 17 from Docker Compose is the one supported database. Write new queries for it and don't add SQLite support. Some SQLite code remains: the fallback in `db.py`, dialect branches in `tools.py`, and the in-memory test database. Passing tests therefore don't prove a query works on PostgreSQL; say so when that is unverified.
 - **API contract:** the frontend has its own hand-written types. When a request or response shape changes, update `App.tsx` in the same change.
 - **Frontend fallbacks:** keep the empty state and demo mode (shown when the backend is unreachable) working.
 - **Import heuristics:** category cleanup, amount parsing and date detection in `expenses.py` handle real, messy spreadsheets, including multi-sheet files with tabs like `JAN_2025`. Change them narrowly.
@@ -48,7 +48,7 @@ Full stack, from the repo root: `docker compose up --build` (PostgreSQL on 5432,
 Set in `backend/.env`, which is gitignored:
 
 - `DEV_USER_EMAIL`: required; the single local user. Without it the API returns 401.
-- `DATABASE_URL`: defaults to SQLite at `backend/data/expenses.db`.
+- `DATABASE_URL`: always set it when running outside Compose: `postgresql://finai:finai@localhost:5432/finai`. If it is missing, the backend silently uses a leftover SQLite file. Compose sets it for the app container.
 - `READONLY_DATABASE_URL`: used for chat queries; defaults to `DATABASE_URL`.
 - `GEMINI_API_KEY`: enables receipt OCR and the LangGraph agent. Without it, chat uses the rule-based fallback.
 
@@ -57,6 +57,10 @@ Set in `backend/.env`, which is gitignored:
 - `backend/.env` overrides variables already set in the shell, so `DATABASE_URL=... uv run ...` has no effect if the file sets it too.
 - `backend/scripts/run_local.sh` deletes and reseeds the dev user's expenses on every run. Don't use it just to start the server.
 - `backend/data/` holds real personal financial data. Don't commit it, print it in bulk, or delete it.
+
+## CI/CD
+
+`.github/workflows/ci.yml` and `cd.yml` are drafts that run only when started by hand. CD builds the Docker image but does not push or deploy it. Don't add automatic triggers or a deployment unless asked.
 
 ## Before finishing
 

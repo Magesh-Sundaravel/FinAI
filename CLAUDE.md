@@ -59,9 +59,9 @@ Set in `backend/.env`, which is gitignored:
 - `backend/scripts/run_local.sh` deletes and reseeds the dev user's expenses on every run. Don't use it just to start the server.
 - `backend/data/` holds real personal financial data. Don't commit it, print it in bulk, or delete it.
 
-## CI/CD
+## CI
 
-`.github/workflows/ci.yml` and `cd.yml` are drafts that run only when started by hand. CD builds the Docker image but does not push or deploy it. Don't add automatic triggers or a deployment unless asked.
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`: backend tests, `ruff` and `mypy`, plus the frontend lint and build. There is no CD; don't add a deployment unless asked.
 
 ## Before finishing
 

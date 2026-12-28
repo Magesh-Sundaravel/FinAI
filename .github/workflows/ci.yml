@@ -1,8 +1,9 @@
 name: CI
 
-# Draft: runs only when started by hand from the Actions tab.
-# To run it automatically, add `pull_request:` and `push: { branches: [main] }`.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

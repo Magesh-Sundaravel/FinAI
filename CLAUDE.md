@@ -65,6 +65,6 @@ Set in `backend/.env`, which is gitignored:
 
 ## Before finishing
 
-- Backend changes: run `pytest`, plus `ruff` and `mypy`. Both linters have some existing errors, so add no new ones and don't fix unrelated ones.
+- Backend changes: run `pytest`, `ruff` and `mypy`. All three should pass.
 - Frontend changes: run `npm run build` and `npm run lint`. There are no frontend tests.
 - Commits follow Conventional Commits, e.g. `fix(agent): handle empty results`. Hooks in `.claude/hooks/` enforce this, block plaintext keys, and format and check edited Python files.

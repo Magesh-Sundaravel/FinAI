@@ -45,7 +45,7 @@ async def get_schema_info() -> str:
 
 async def _run_query(sql: str, params: dict) -> list[dict]:
     async with AsyncReadonlySessionLocal() as session:
-        result = await session.exec(text(sql), params=params)
+        result = await session.exec(text(sql), params=params)  # type: ignore[call-overload]
         return [dict(row._mapping) for row in result.all()]
 
 

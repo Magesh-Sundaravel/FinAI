@@ -66,10 +66,12 @@ Put your settings in `backend/.env`:
 ```bash
 GEMINI_API_KEY="your-gemini-api-key"
 DEV_USER_EMAIL="your-email@example.com"
+DATABASE_URL="postgresql://finai:finai@localhost:5432/finai"
 ```
 
 * `GEMINI_API_KEY` enables receipt OCR and the Gemini chat agent. Without it, chat uses a simple rule-based fallback.
 * `DEV_USER_EMAIL` is the single local user. Every request runs as this user, so seed data with the same email. If it is not set, the backend returns `401 Unauthorized`.
+* `DATABASE_URL` is required when you run the backend outside Docker Compose (Option B). Without it, the backend refuses to start.
 
 ### Option A: Run everything with Docker Compose
 
@@ -92,12 +94,6 @@ Start only the database:
 
 ```bash
 docker compose up -d db
-```
-
-Add the database URL to `backend/.env`:
-
-```bash
-DATABASE_URL="postgresql://finai:finai@localhost:5432/finai"
 ```
 
 Run the backend (interactive docs at `http://localhost:8000/docs`):
@@ -128,9 +124,15 @@ uv run python scripts/seed_local_data.py --reset
 
 With the Option B `DATABASE_URL` in `backend/.env`, this seeds the Docker Postgres database, which is also the one Option A uses.
 
-### SQLite fallback
+### Running the backend tests
 
-If `DATABASE_URL` is not set, the backend uses a local SQLite file at `backend/data/expenses.db`. `backend/scripts/run_local.sh` seeds and starts the backend this way.
+The tests need the `db` container running. They create and use a separate `finai_test` database, so your data is not touched:
+
+```bash
+docker compose up -d db
+cd backend
+uv run pytest
+```
 
 ### Auth source
 

@@ -1,0 +1,51 @@
+name: CI
+
+# Draft: runs only when started by hand from the Actions tab.
+# To run it automatically, add `pull_request:` and `push: { branches: [main] }`.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: finai
+          POSTGRES_PASSWORD: finai
+          POSTGRES_DB: finai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U finai -d finai_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - run: uv run pytest
+      - run: uv run ruff check .
+      - run: uv run mypy app
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 20 # same as backend/Dockerfile
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

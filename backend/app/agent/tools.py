@@ -10,13 +10,12 @@ import datetime
 import json
 import os
 import re
-import uuid
 from typing import Literal, Optional
 
 from google import genai
 from sqlmodel import text
 
-from app.db import AsyncReadonlySessionLocal, readonly_engine
+from app.db import AsyncReadonlySessionLocal
 
 SCHEMA_INFO = """Database Table: expenses
 Columns:
@@ -44,28 +43,9 @@ async def get_schema_info() -> str:
     return SCHEMA_INFO
 
 
-def _user_id_param(user_id: str, dialect_name: str) -> str:
-    """
-    SQLite stores UUID columns as 32-char hex (no dashes); Postgres stores the
-    canonical hyphenated form. Normalize the bound parameter to match.
-    """
-    parsed = uuid.UUID(user_id)
-    return parsed.hex if dialect_name == "sqlite" else str(parsed)
-
-
-def _date_param(value: str, dialect_name: str) -> datetime.date | str:
-    """
-    asyncpg requires a real date object for DATE comparisons, while SQLite
-    stores dates as ISO text. Parse once (rejecting malformed input) and
-    bind the form each dialect expects.
-    """
-    parsed = datetime.date.fromisoformat(value)
-    return parsed.isoformat() if dialect_name == "sqlite" else parsed
-
-
 async def _run_query(sql: str, params: dict) -> list[dict]:
     async with AsyncReadonlySessionLocal() as session:
-        result = await session.exec(text(sql), params=params)
+        result = await session.exec(text(sql), params=params)  # type: ignore[call-overload]
         return [dict(row._mapping) for row in result.all()]
 
 
@@ -88,7 +68,7 @@ async def query_transactions(
     receipt. It returns raw rows, not aggregated totals.
     """
     conditions = ["user_id = :user_id"]
-    params: dict = {"user_id": _user_id_param(user_id, readonly_engine.dialect.name), "limit": limit}
+    params: dict = {"user_id": user_id, "limit": limit}
 
     if description_contains:
         conditions.append("lower(description) LIKE :description_contains")
@@ -98,10 +78,10 @@ async def query_transactions(
         params["category"] = category.lower()
     if date_from:
         conditions.append("date >= :date_from")
-        params["date_from"] = _date_param(date_from, readonly_engine.dialect.name)
+        params["date_from"] = datetime.date.fromisoformat(date_from)
     if date_to:
         conditions.append("date <= :date_to")
-        params["date_to"] = _date_param(date_to, readonly_engine.dialect.name)
+        params["date_to"] = datetime.date.fromisoformat(date_to)
 
     order_column = "amount" if order_by == "amount" else "date"
     order_dir = "DESC" if order_direction == "desc" else "ASC"
@@ -131,17 +111,16 @@ async def query_category_totals(
     seasonal breakdowns. It returns summed amounts, never individual
     transactions.
     """
-    month_column = "strftime('%Y-%m', date)" if readonly_engine.dialect.name == "sqlite" else "to_char(date, 'YYYY-MM')"
-    group_column = {"category": "category", "month": month_column, "season": "season"}[group_by]
+    group_column = {"category": "category", "month": "to_char(date, 'YYYY-MM')", "season": "season"}[group_by]
     conditions = ["user_id = :user_id"]
-    params: dict = {"user_id": _user_id_param(user_id, readonly_engine.dialect.name)}
+    params: dict = {"user_id": user_id}
 
     if date_from:
         conditions.append("date >= :date_from")
-        params["date_from"] = _date_param(date_from, readonly_engine.dialect.name)
+        params["date_from"] = datetime.date.fromisoformat(date_from)
     if date_to:
         conditions.append("date <= :date_to")
-        params["date_to"] = _date_param(date_to, readonly_engine.dialect.name)
+        params["date_to"] = datetime.date.fromisoformat(date_to)
 
     sql = (
         f"SELECT {group_column} AS group_key, SUM(amount) AS total, COUNT(*) AS transaction_count "
@@ -165,7 +144,7 @@ def _validate_read_only_sql(sql: str, user_id: str) -> None:
             raise ValueError(f"Security policy violation: query contains forbidden keyword '{word}'")
     if not sql_lower.strip().startswith("select"):
         raise ValueError("Security policy violation: only SELECT queries are allowed")
-    if user_id not in sql and uuid.UUID(user_id).hex not in sql:
+    if user_id not in sql:
         raise ValueError("Security policy violation: query must filter by your specific user_id")
 
 
@@ -181,7 +160,6 @@ async def query_expenses_sql(natural_language_query: str, user_id: str) -> str:
         return json.dumps({"error": "GEMINI_API_KEY is not configured; cannot generate SQL."})
 
     client = genai.Client(api_key=api_key)
-    dialect_name = readonly_engine.dialect.name
 
     prompt = f"""You generate a single read-only SQL query for the 'expenses' table.
 
@@ -189,9 +167,8 @@ async def query_expenses_sql(natural_language_query: str, user_id: str) -> str:
 
 Guidelines:
 1. The query MUST start with SELECT and must not modify data.
-2. The query MUST be compatible with the '{dialect_name}' SQL dialect.
-   - For filtering by year/month on SQLite: strftime('%Y', date) = '2025'.
-   - For filtering by year/month on PostgreSQL: EXTRACT(YEAR FROM date) = 2025.
+2. The query MUST be compatible with PostgreSQL.
+   - For filtering by year/month: EXTRACT(YEAR FROM date) = 2025.
 3. CRITICAL: every query MUST filter by user_id = '{user_id}'.
 4. Return only the raw SQL, no markdown fences, no explanation.
 
@@ -208,8 +185,6 @@ Question: {natural_language_query}
     query_sql = sql.strip().rstrip(";")
     if "limit" not in query_sql.lower():
         query_sql = f"{query_sql} LIMIT 100"
-    if dialect_name == "sqlite":
-        query_sql = query_sql.replace(user_id, uuid.UUID(user_id).hex)
 
     try:
         rows = await _run_query(query_sql, {})

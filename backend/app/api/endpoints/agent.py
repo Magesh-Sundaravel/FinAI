@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.agent.graph import build_agent_graph
@@ -190,13 +190,13 @@ async def chat_with_agent(
             response_text = _extract_text(last_message.content) or "I retrieved the data but couldn't generate a description."
         except Exception as e:
             # Fallback to local rule-based agent if the agent loop fails
-            statement = select(Expense).where(Expense.user_id == current_user.id).order_by(Expense.date.desc())
+            statement = select(Expense).where(Expense.user_id == current_user.id).order_by(col(Expense.date).desc())
             result_rows = await session.exec(statement)
             expenses = result_rows.all()
             response_text = f"An error occurred while communicating with the AI model: {str(e)}. Falling back to local helper.\n\n" + run_local_rule_based_agent(req.message, expenses)
     else:
         # Fallback to local rule-based analysis
-        statement = select(Expense).where(Expense.user_id == current_user.id).order_by(Expense.date.desc())
+        statement = select(Expense).where(Expense.user_id == current_user.id).order_by(col(Expense.date).desc())
         result_rows = await session.exec(statement)
         expenses = result_rows.all()
         response_text = run_local_rule_based_agent(req.message, expenses)

@@ -11,7 +11,7 @@ from app.db import init_db
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize database tables (SQLite or Postgres depending on environment)
+    # Initialize database tables
     await init_db()
     yield
 

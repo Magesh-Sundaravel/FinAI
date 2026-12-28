@@ -233,7 +233,7 @@ async def clear_expenses(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session)
 ):
-    await session.exec(delete(DBExpense).where(DBExpense.user_id == current_user.id))
+    await session.exec(delete(DBExpense).where(DBExpense.user_id == current_user.id))  # type: ignore[arg-type]
     await session.commit()
     return {"message": "All expenses cleared successfully"}
 
@@ -347,7 +347,6 @@ Analyze the uploaded bill or receipt image. Extract the following information:
             
         # 2. Handle Spreadsheet Ingestion
         else:
-            is_multi_sheet = False
             # Read file into DataFrame or load as ExcelFile
             if ext == ".csv":
                 csv_bytes = await file.read()
@@ -361,7 +360,6 @@ Analyze the uploaded bill or receipt image. Extract the following information:
                 monthly_sheets = [s for s in xl.sheet_names if re.match(r'^[A-Za-z]{3,4}_\d{4}$', s)]
 
                 if monthly_sheets:
-                    is_multi_sheet = True
                     imported_count = 0
                     expenses_to_insert = []
 

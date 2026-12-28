@@ -1,0 +1,17 @@
+name: CD
+
+# Draft: runs only when started by hand from the Actions tab.
+# It builds the app image but does not push or deploy it, because there is no
+# deployment target yet. Add those steps after the build once there is one.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: docker build -f backend/Dockerfile --build-arg COMMIT_SHA=${{ github.sha }} -t finai:${{ github.sha }} .

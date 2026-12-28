@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code PostToolUse adapter mirroring .agents/scripts/after_tool_use.py.
+"""Claude Code PostToolUse hook.
 
 Runs ruff format, ruff check --fix, and mypy on edited backend Python files.
 Remaining lint/type errors are fed back to Claude.

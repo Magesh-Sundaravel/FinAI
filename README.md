@@ -1,142 +1,92 @@
-# Finance AI Agents 🪙🤖
+# FinAI
 
-A monorepo application that automates parsing, categorizing, and analyzing personal expenses using intelligent agents. Built with a **FastAPI backend** and a **React (TypeScript) + Vite frontend**, and runs locally with **Docker Compose** and **PostgreSQL**.
+A local expense tracker that imports my spreadsheets and receipt photos, and answers questions about my spending in chat.
 
----
+## Problem
+I kept six years of expenses in spreadsheets with inconsistent categories and one sheet per month, so a question like "how much did I spend on groceries last winter?" had no quick answer. FinAI cleans those files into one PostgreSQL table, reads new receipts from photos, and lets me query everything from a dashboard or a chat agent.
 
-## ✨ Core Features
-
-* 📊 **Multi-Year Expense Ledger**: Drag & drop `.csv`, `.xlsx`, or `.xls` bank/credit card statements. The system automatically maps column fields, parses transactions, and normalizes categories.
-* 📷 **AI Ingestion (Gemini OCR)**: Upload a receipt or utility bill image. The image is saved locally and the Gemini 2.5 Flash Vision API extracts descriptions, categories, amounts, dates, and seasonal tags.
-* 💬 **Secured Text-to-SQL Chatbot**: Query your database in natural language (e.g. *"Show my groceries spending last winter"*). The backend translates the text to SQL using Gemini and executes it.
-* 🛡️ **Read-Only Query Guardrails**: Chatbot SQL is validated as read-only and scoped to the current user before it runs, blocking destructive operations (`DROP`, `DELETE`, etc.). You can optionally point it at a separate read-only database user with `READONLY_DATABASE_URL`.
-* 🎨 **Premium Dark-Theme Dashboard**: Zero-dependency, responsive SVG charts, glassmorphism UI components, and smooth animations.
-
----
-
-## 🏛️ Architecture
-
+## Architecture
 ```mermaid
-graph TD
-    Client[Web Browser / React Client] -- "HTTP (port 8080)" --> App[FastAPI Container]
-
-    subgraph App Container
-        Static[FastAPI Static Files]
-        API[FastAPI Endpoints /api]
-    end
-
-    API -- "Reads & Writes" --> DB[(PostgreSQL container)]
-    API -- "Extract Text" --> Gemini[Gemini 2.5 Flash API]
-    API -- "Save Bill/Receipt Image" --> Uploads[(uploads volume)]
+flowchart LR
+    UI[React dashboard] -->|upload, add, list| EXP[Expenses API]
+    UI -->|question| CHAT[Chat API]
+    EXP -->|receipt photo| GEM[Gemini 2.5 Flash]
+    EXP -->|cleaned rows| DB[(PostgreSQL)]
+    EXP -->|receipt image| FILES[(Uploads folder)]
+    CHAT -->|key set| AGENT[LangGraph agent]
+    CHAT -->|no key or agent error| RULES[Rule-based fallback]
+    AGENT <--> GEM
+    AGENT --> TOOLS[Query tools]
+    TOOLS -->|read-only SQL| DB
+    RULES --> DB
 ```
 
----
+- **React dashboard:** shows monthly, yearly and seasonal spending. The charts are plain SVG, so there is no chart library to maintain. If the backend is unreachable, it switches to demo data.
+- **Expenses API:** FastAPI endpoints that import CSV and Excel files, including workbooks with one tab per month such as `JAN_2025`. It maps misspelled categories to one name and skips the monthly total rows.
+- **Receipt reading:** Gemini returns the merchant, category, amount and date as structured JSON. The dashboard shows the result for me to confirm before it is saved.
+- **LangGraph agent:** picks a tool for each question. Its prompt tells it to ask first when a question could mean either one purchase or a category total, such as "what's the most expensive thing I bought?"
+- **Query tools:** two tools run fixed, parameterized queries for transactions and totals. A third lets Gemini write SQL for anything else, and rejects a query that isn't a `SELECT`, contains a write keyword, or doesn't include my user ID.
+- **Rule-based fallback:** answers simple questions about totals, categories and the largest expense when there is no Gemini key or the agent fails.
+- **PostgreSQL:** the only database, used by both the app and the tests, so a query that passes in tests runs on the same engine in the app.
 
-## 📁 Repository Structure
+## Evaluation
+Not evaluated yet. I haven't measured how accurately the agent answers questions or how well Gemini reads receipts.
 
-```text
-FinAI/
-├── docker-compose.yml        # Postgres + app containers for local use
-├── backend/                  # FastAPI Application
-│   ├── app/
-│   │   ├── api/endpoints/
-│   │   │   ├── agent.py      # AI Agent & Text-to-SQL endpoints
-│   │   │   └── expenses.py   # OCR ingestion, ledger parsing & CRUD
-│   │   ├── main.py           # API server entrypoint & CORS setup
-│   │   ├── db.py             # Database engine & session declarations
-│   │   └── models.py         # SQLAlchemy / SQLModel schema tables
-│   ├── scripts/              # Local seeding and import scripts
-│   ├── pyproject.toml        # uv python dependencies configuration
-│   └── Dockerfile            # Multi-stage container (React build + FastAPI)
-└── frontend/                 # React + Vite Client
-    ├── src/
-    │   ├── App.tsx           # React Dashboard interface logic & SVG Charts
-    │   └── index.css         # UI Styling system
-    └── package.json          # Node dependencies
-```
+## What broke and what I changed
+Not written up yet.
 
----
+<details>
+<summary><b>Setup and environment variables</b></summary>
 
-## 🚀 Getting Started
-
-### Configuration
-
-Put your settings in `backend/.env`:
+### Setup
+Requires [uv](https://docs.astral.sh/uv/), Node.js (20.19+ or 22.12+), and Docker. A Gemini API key is optional.
 
 ```bash
-GEMINI_API_KEY="your-gemini-api-key"
-DEV_USER_EMAIL="your-email@example.com"
-DATABASE_URL="postgresql://finai:finai@localhost:5432/finai"
+git clone https://github.com/Magesh-Sundaravel/FinAI.git
+cd FinAI
+
+cat > backend/.env <<'EOF'
+DEV_USER_EMAIL=you@example.com
+DATABASE_URL=postgresql://finai:finai@localhost:5432/finai
+GEMINI_API_KEY=
+EOF
+
+docker compose up -d db
+(cd frontend && npm install)
+(cd backend && uv sync && uv run pytest)
 ```
 
-* `GEMINI_API_KEY` enables receipt OCR and the Gemini chat agent. Without it, chat uses a simple rule-based fallback.
-* `DEV_USER_EMAIL` is the single local user. Every request runs as this user, so seed data with the same email. If it is not set, the backend returns `401 Unauthorized`.
-* `DATABASE_URL` is required when you run the backend outside Docker Compose (Option B). Without it, the backend refuses to start.
+The tests create and use a separate `finai_test` database, so they don't touch saved expenses.
 
-### Option A: Run everything with Docker Compose
+Run the project in two terminals, both starting from the repo root:
+
+```bash
+cd backend && uv run uvicorn app.main:app --port 8000 --reload
+```
+
+```bash
+cd frontend && npm run dev
+```
+
+The dashboard is on `http://localhost:5173` and the API docs are on `http://localhost:8000/docs`.
+
+Or with Docker, which serves the dashboard and the API on `http://localhost:8080`:
 
 ```bash
 docker compose up --build
 ```
 
-This starts:
+`docker compose down` stops it. Adding `-v` also deletes the saved expenses and receipt images.
 
-* `db`: PostgreSQL 17 on `localhost:5432` (user, password and database are all `finai`). Data persists in the `pgdata` volume.
-* `app`: the React frontend and FastAPI backend in one container on `http://localhost:8080`. Receipt images persist in the `uploads` volume.
+### Environment variables
+Set these in `backend/.env`. Values in that file override the shell. `TEST_DATABASE_URL` is the exception.
 
-The app container reads `backend/.env` (including `DEV_USER_EMAIL`) and connects to the `db` container automatically, ignoring any `DATABASE_URL` in that file.
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `DEV_USER_EMAIL` | Yes | None | The single local user. Without it the API returns 401. |
+| `DATABASE_URL` | Outside Docker Compose | Set by Compose for the app container | Main PostgreSQL connection. |
+| `READONLY_DATABASE_URL` | No | `DATABASE_URL` | Connection for chat queries, for example with a read-only database user. |
+| `GEMINI_API_KEY` | No | None | Turns on receipt reading and the LangGraph agent. |
+| `TEST_DATABASE_URL` | No | `finai_test` on `localhost:5432` | Test database. Its name must end in `_test`, because the tests drop all tables. Set it in the shell, not in `backend/.env`. |
 
-Stop with `docker compose down`. Add `-v` to also delete the database and uploads.
-
-### Option B: Postgres in Docker, backend and frontend with hot reload
-
-Start only the database:
-
-```bash
-docker compose up -d db
-```
-
-Run the backend (interactive docs at `http://localhost:8000/docs`):
-
-```bash
-cd backend
-uv run uvicorn app.main:app --port 8000 --reload
-```
-
-Run the frontend:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173`. The client automatically connects to `http://localhost:8000/api`.
-
-### Seeding historical data
-
-`backend/scripts/seed_local_data.py` loads `backend/data/cleaned_historical_expenses.csv` for `DEV_USER_EMAIL` into whatever database `DATABASE_URL` points at:
-
-```bash
-cd backend
-uv run python scripts/seed_local_data.py --reset
-```
-
-With the Option B `DATABASE_URL` in `backend/.env`, this seeds the Docker Postgres database, which is also the one Option A uses.
-
-### Running the backend tests
-
-The tests need the `db` container running. They create and use a separate `finai_test` database, so your data is not touched:
-
-```bash
-docker compose up -d db
-cd backend
-uv run pytest
-```
-
-### Auth source
-
-The `/api/expenses/profile` response reports where the current user came from:
-
-* `local_dev_env`: the local user from `DEV_USER_EMAIL`
-* `demo_mode`: frontend fallback when the backend is unreachable
+</details>

@@ -19,12 +19,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 def _to_async_url(url: str) -> str:
     """
-    Normalize a plain sqlite:// or postgresql:// URL to its async-driver form.
+    Normalize a plain postgresql:// URL to its async-driver form.
     """
-    if url.startswith("sqlite+aiosqlite://") or url.startswith("postgresql+asyncpg://"):
-        return url
-    if url.startswith("sqlite://"):
-        return url.replace("sqlite://", "sqlite+aiosqlite://", 1)
     if url.startswith("postgresql+psycopg2://"):
         return url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
     if url.startswith("postgresql://"):
@@ -35,11 +31,10 @@ def _to_async_url(url: str) -> str:
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 if not DATABASE_URL:
-    # Fallback to local SQLite database in the backend/data directory
-    db_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
-    os.makedirs(db_dir, exist_ok=True)
-    db_path = os.path.join(db_dir, "expenses.db")
-    DATABASE_URL = f"sqlite:///{db_path}"
+    raise RuntimeError(
+        "DATABASE_URL is not set. For the Docker Compose database, add "
+        "DATABASE_URL=postgresql://finai:finai@localhost:5432/finai to backend/.env."
+    )
 
 engine: AsyncEngine = create_async_engine(_to_async_url(DATABASE_URL), echo=True)
 
@@ -60,24 +55,15 @@ async def init_db():
         await conn.run_sync(SQLModel.metadata.create_all)
 
         # Run migrations to add missing columns to existing tables
-        if engine.dialect.name == "postgresql":
-            # For PostgreSQL (Docker Compose)
-            check_sql = """
-                SELECT column_name
-                FROM information_schema.columns
-                WHERE table_name='expenses' AND column_name='user_id';
-            """
-            res = (await conn.execute(text(check_sql))).first()
-            if not res:
-                print("Migration: Adding user_id column to expenses table (PostgreSQL)...")
-                await conn.execute(text("ALTER TABLE expenses ADD COLUMN user_id UUID REFERENCES users(id);"))
-        elif engine.dialect.name == "sqlite":
-            # For SQLite (Local Sandbox)
-            res = (await conn.execute(text("PRAGMA table_info(expenses);"))).all()
-            columns = [row[1] for row in res]
-            if "user_id" not in columns:
-                print("Migration: Adding user_id column to expenses table (SQLite)...")
-                await conn.execute(text("ALTER TABLE expenses ADD COLUMN user_id TEXT REFERENCES users(id);"))
+        check_sql = """
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='expenses' AND column_name='user_id';
+        """
+        res = (await conn.execute(text(check_sql))).first()
+        if not res:
+            print("Migration: Adding user_id column to expenses table...")
+            await conn.execute(text("ALTER TABLE expenses ADD COLUMN user_id UUID REFERENCES users(id);"))
 
 
 async def get_session():

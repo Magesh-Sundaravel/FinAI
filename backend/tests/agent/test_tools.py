@@ -1,4 +1,3 @@
-import datetime
 import json
 import uuid
 
@@ -14,28 +13,9 @@ async def test_get_schema_info_mentions_expenses_columns():
     assert "category" in schema
 
 
-def test_user_id_param_sqlite_returns_hex():
-    uid = uuid.uuid4()
-    assert tools._user_id_param(str(uid), "sqlite") == uid.hex
-
-
-def test_user_id_param_postgres_returns_hyphenated():
-    uid = uuid.uuid4()
-    assert tools._user_id_param(str(uid), "postgresql") == str(uid)
-
-
-def test_date_param_sqlite_returns_iso_string():
-    assert tools._date_param("2025-06-01", "sqlite") == "2025-06-01"
-
-
-def test_date_param_postgres_returns_date_object():
-    # asyncpg rejects strings for DATE parameters ('str' object has no attribute 'toordinal').
-    assert tools._date_param("2025-06-01", "postgresql") == datetime.date(2025, 6, 1)
-
-
-def test_date_param_rejects_malformed_date():
+async def test_query_transactions_rejects_malformed_date(user_id):
     with pytest.raises(ValueError):
-        tools._date_param("June 2025", "postgresql")
+        await tools.query_transactions(user_id=str(user_id), date_from="June 2025")
 
 
 async def test_query_transactions_filters_by_category(seeded_expenses, user_id):
@@ -137,11 +117,6 @@ def test_validate_read_only_sql_rejects_missing_user_filter():
 def test_validate_read_only_sql_accepts_valid_select():
     uid = str(uuid.uuid4())
     tools._validate_read_only_sql(f"SELECT * FROM expenses WHERE user_id = '{uid}'", uid)
-
-
-def test_validate_read_only_sql_accepts_hex_user_filter():
-    uid = uuid.uuid4()
-    tools._validate_read_only_sql(f"SELECT * FROM expenses WHERE user_id = '{uid.hex}'", str(uid))
 
 
 async def test_query_expenses_sql_returns_error_without_api_key(monkeypatch, seeded_expenses, user_id):
